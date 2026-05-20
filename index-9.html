@@ -1,0 +1,990 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0a0a0a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="RaceRec">
+  <meta name="description" content="Grave suas corridas com duas câmeras simultâneas">
+  <title>RaceRec — Dual Camera</title>
+  <link rel="manifest" href="#" id="manifest-link">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;400;600;700;900&family=Roboto+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --red: #e8001d;
+      --red-dim: #7a0010;
+      --bg: #0a0a0a;
+      --surface: #111111;
+      --surface2: #1a1a1a;
+      --border: #2a2a2a;
+      --text: #f0f0f0;
+      --text-dim: #666;
+      --mono: 'Roboto Mono', monospace;
+      --display: 'Barlow Condensed', sans-serif;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--display);
+      overflow: hidden;
+      touch-action: manipulation;
+    }
+
+    /* ── SPLASH ── */
+    #splash {
+      position: fixed; inset: 0; z-index: 100;
+      background: var(--bg);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 16px;
+      transition: opacity 0.5s ease;
+    }
+    #splash.hidden { opacity: 0; pointer-events: none; }
+
+    .logo-wrap {
+      display: flex; align-items: center; gap: 12px;
+    }
+    .logo-icon {
+      width: 52px; height: 52px;
+      border: 2px solid var(--red);
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      position: relative;
+    }
+    .logo-icon::before {
+      content: '';
+      width: 18px; height: 18px;
+      background: var(--red);
+      border-radius: 50%;
+    }
+    .logo-icon::after {
+      content: '';
+      position: absolute;
+      top: 4px; right: 4px;
+      width: 8px; height: 8px;
+      background: var(--red);
+      border-radius: 50%;
+      opacity: 0.5;
+    }
+    .logo-text { font-size: 42px; font-weight: 900; letter-spacing: -1px; line-height: 1; }
+    .logo-text span { color: var(--red); }
+
+    .logo-sub {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 4px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+    }
+
+    .start-btn {
+      margin-top: 24px;
+      padding: 14px 40px;
+      background: var(--red);
+      color: #fff;
+      font-family: var(--display);
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      border: none;
+      cursor: pointer;
+      clip-path: polygon(12px 0%, 100% 0%, calc(100% - 12px) 100%, 0% 100%);
+      transition: background 0.2s;
+    }
+    .start-btn:hover { background: #ff0022; }
+
+    .warning-ios {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: #ff6b00;
+      letter-spacing: 1px;
+      text-align: center;
+      max-width: 280px;
+      line-height: 1.6;
+      display: none;
+    }
+
+    /* ── APP ── */
+    #app {
+      display: none;
+      flex-direction: column;
+      height: 100dvh;
+    }
+    #app.visible { display: flex; }
+
+    /* ── HEADER ── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px 8px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .h-logo { font-size: 22px; font-weight: 900; letter-spacing: -0.5px; }
+    .h-logo span { color: var(--red); }
+
+    .h-status {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 2px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+    }
+    .h-status.recording { color: var(--red); }
+    .h-status.recording::before {
+      content: '● ';
+      animation: blink 1s step-start infinite;
+    }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    .timer {
+      font-family: var(--mono);
+      font-size: 16px;
+      font-weight: 500;
+      letter-spacing: 2px;
+      color: var(--text-dim);
+      min-width: 70px;
+      text-align: right;
+    }
+    .timer.active { color: var(--red); }
+
+    /* ── VIEWFINDER ── */
+    #viewfinder-wrap {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      background: #000;
+    }
+
+    canvas#preview {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    /* PiP drag handle */
+    #pip-video {
+      position: absolute;
+      border: 2px solid var(--red);
+      border-radius: 4px;
+      overflow: hidden;
+      cursor: grab;
+      touch-action: none;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.8);
+      width: 30%;
+      aspect-ratio: 16/9;
+      bottom: 16px;
+      right: 16px;
+      z-index: 10;
+    }
+    #pip-video.dragging { cursor: grabbing; box-shadow: 0 8px 32px rgba(232,0,29,0.4); }
+    #pip-video video {
+      width: 100%; height: 100%; object-fit: cover; display: block;
+    }
+    .pip-label {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      background: rgba(0,0,0,0.7);
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: 2px;
+      color: var(--text-dim);
+      padding: 3px 6px;
+      text-transform: uppercase;
+      pointer-events: none;
+    }
+
+    /* swap button */
+    #swap-btn {
+      position: absolute;
+      top: 12px; left: 12px;
+      z-index: 11;
+      background: rgba(0,0,0,0.7);
+      border: 1px solid var(--border);
+      color: var(--text);
+      width: 36px; height: 36px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      font-size: 16px;
+      transition: border-color 0.2s;
+    }
+    #swap-btn:hover { border-color: var(--red); }
+
+    /* overlay info */
+    .overlay-info {
+      position: absolute;
+      top: 12px; right: 12px;
+      z-index: 11;
+      display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+      pointer-events: none;
+    }
+    .info-badge {
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: 2px;
+      background: rgba(0,0,0,0.7);
+      padding: 3px 8px;
+      border-left: 2px solid var(--red);
+      color: var(--text-dim);
+    }
+    #clock-badge { color: var(--text); }
+
+    /* ── CONTROLS ── */
+    #controls {
+      padding: 14px 20px 20px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .ctrl-side {
+      display: flex;
+      gap: 8px;
+    }
+
+    .ctrl-btn {
+      font-family: var(--display);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-dim);
+      cursor: pointer;
+      transition: all 0.2s;
+      border-radius: 3px;
+    }
+    .ctrl-btn:hover { border-color: var(--text-dim); color: var(--text); }
+    .ctrl-btn:disabled { opacity: 0.3; pointer-events: none; }
+    .ctrl-btn.active { border-color: var(--red); color: var(--red); }
+
+    /* ── RECORD BUTTON ── */
+    #rec-btn {
+      width: 72px; height: 72px;
+      border-radius: 50%;
+      border: 3px solid var(--red);
+      background: transparent;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.2s;
+      flex-shrink: 0;
+      position: relative;
+    }
+    #rec-btn::before {
+      content: '';
+      width: 44px; height: 44px;
+      background: var(--red);
+      border-radius: 50%;
+      transition: all 0.2s, border-radius 0.2s;
+    }
+    #rec-btn.recording::before {
+      border-radius: 6px;
+      width: 28px; height: 28px;
+    }
+    #rec-btn:hover { border-color: #ff0022; transform: scale(1.05); }
+
+    /* ── CLIPS ── */
+    #clips-panel {
+      position: fixed;
+      inset: 0;
+      background: var(--bg);
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+      transform: translateX(100%);
+      transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    #clips-panel.open { transform: translateX(0); }
+
+    .panel-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    .panel-title {
+      font-size: 20px; font-weight: 900; letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+    .panel-title span { color: var(--red); }
+    .close-panel {
+      background: none; border: none; color: var(--text-dim);
+      font-size: 24px; cursor: pointer; line-height: 1;
+    }
+
+    #clips-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .clip-item {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .clip-video { width: 100%; display: block; background: #000; max-height: 200px; }
+    .clip-info {
+      padding: 10px 14px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .clip-meta { display: flex; flex-direction: column; gap: 2px; }
+    .clip-name { font-size: 14px; font-weight: 700; }
+    .clip-date { font-family: var(--mono); font-size: 10px; color: var(--text-dim); }
+    .clip-actions { display: flex; gap: 8px; }
+    .clip-btn {
+      font-family: var(--display); font-size: 11px; font-weight: 700;
+      letter-spacing: 1.5px; text-transform: uppercase;
+      padding: 7px 12px; border-radius: 3px;
+      border: 1px solid; cursor: pointer;
+      background: transparent;
+      transition: all 0.15s;
+    }
+    .clip-btn.download { border-color: var(--text-dim); color: var(--text-dim); }
+    .clip-btn.download:hover { border-color: var(--text); color: var(--text); }
+    .clip-btn.delete { border-color: var(--red-dim); color: var(--red-dim); }
+    .clip-btn.delete:hover { border-color: var(--red); color: var(--red); }
+
+    .empty-clips {
+      flex: 1; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 8px;
+      color: var(--text-dim);
+    }
+    .empty-clips .icon { font-size: 40px; }
+    .empty-clips p { font-family: var(--mono); font-size: 11px; letter-spacing: 2px; }
+
+    /* ── NO CAMERA STATE ── */
+    #no-camera {
+      position: absolute; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 10px; background: #000;
+    }
+    #no-camera .icon { font-size: 48px; }
+    #no-camera p { font-family: var(--mono); font-size: 11px; color: var(--text-dim); letter-spacing: 2px; text-align: center; padding: 0 20px; }
+
+    /* ── TOAST ── */
+    #toast {
+      position: fixed;
+      bottom: 100px; left: 50%; transform: translateX(-50%) translateY(20px);
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--red);
+      padding: 10px 20px;
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 2px;
+      color: var(--text);
+      white-space: nowrap;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.3s;
+      z-index: 200;
+      border-radius: 3px;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* scrollbar */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  </style>
+</head>
+<body>
+
+<!-- SPLASH -->
+<div id="splash">
+  <div class="logo-wrap">
+    <div class="logo-icon"></div>
+    <div class="logo-text">RACE<span>REC</span></div>
+  </div>
+  <div class="logo-sub">Dual Camera · Race Recorder</div>
+  <button class="start-btn" onclick="initApp()">INICIAR</button>
+  <p class="warning-ios" id="ios-warn">⚠ iOS permite apenas uma câmera ativa por vez. O app usará câmera traseira + PiP simulado.</p>
+</div>
+
+<!-- MAIN APP -->
+<div id="app">
+  <header>
+    <div class="h-logo">RACE<span>REC</span></div>
+    <div class="h-status" id="status-text">STANDBY</div>
+    <div class="timer" id="rec-timer">00:00</div>
+  </header>
+
+  <div id="viewfinder-wrap">
+    <canvas id="preview"></canvas>
+
+    <!-- PiP secondary camera -->
+    <div id="pip-video">
+      <video id="pip-vid" autoplay muted playsinline></video>
+      <div class="pip-label" id="pip-label">CAM 2</div>
+    </div>
+
+    <!-- Swap cams -->
+    <button id="swap-btn" title="Trocar câmeras">⇄</button>
+
+    <!-- Overlay info -->
+    <div class="overlay-info">
+      <div class="info-badge" id="clock-badge">--:--:--</div>
+      <div class="info-badge" id="res-badge">-- × --</div>
+    </div>
+
+    <!-- No camera fallback -->
+    <div id="no-camera" style="display:none">
+      <div class="icon">📷</div>
+      <p>AGUARDANDO PERMISSÃO DE CÂMERA</p>
+    </div>
+  </div>
+
+  <div id="controls">
+    <div class="ctrl-side">
+      <button class="ctrl-btn" id="pip-toggle-btn" onclick="togglePip()">PiP</button>
+      <button class="ctrl-btn" id="grid-btn" onclick="toggleGrid()">GRID</button>
+    </div>
+
+    <button id="rec-btn" onclick="toggleRecord()" title="Gravar"></button>
+
+    <div class="ctrl-side">
+      <button class="ctrl-btn" id="clips-btn" onclick="openClips()">CLIPS</button>
+      <button class="ctrl-btn" id="settings-btn" onclick="cycleLayout()">LAYOUT</button>
+    </div>
+  </div>
+</div>
+
+<!-- CLIPS PANEL -->
+<div id="clips-panel">
+  <div class="panel-header">
+    <div class="panel-title">MEUS <span>CLIPS</span></div>
+    <button class="close-panel" onclick="closeClips()">✕</button>
+  </div>
+  <div id="clips-list"></div>
+</div>
+
+<!-- TOAST -->
+<div id="toast" id="toast"></div>
+
+<script>
+// ── STATE ──
+const state = {
+  streams: [null, null],       // [main, pip]
+  devices: [],
+  deviceIdx: [0, 1],
+  recording: false,
+  recorder: null,
+  chunks: [],
+  clips: [],
+  timerInterval: null,
+  clockInterval: null,
+  recSeconds: 0,
+  showGrid: false,
+  showPip: true,
+  layout: 0,                  // 0=pip, 1=side-by-side, 2=top-bottom
+  animFrame: null,
+  layouts: ['PiP', 'SIDE', 'TOP'],
+  mainVideoEl: null,
+  canvasStream: null,
+};
+
+const $ = id => document.getElementById(id);
+
+// ── TOAST ──
+function toast(msg, dur = 2500) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), dur);
+}
+
+// ── CLOCK ──
+function startClock() {
+  state.clockInterval = setInterval(() => {
+    $('clock-badge').textContent = new Date().toLocaleTimeString('pt-BR');
+  }, 1000);
+  $('clock-badge').textContent = new Date().toLocaleTimeString('pt-BR');
+}
+
+// ── INIT ──
+async function initApp() {
+  // detect iOS
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  if (isIOS) $('ios-warn').style.display = 'block';
+
+  $('splash').classList.add('hidden');
+  setTimeout(() => {
+    $('splash').style.display = 'none';
+    $('app').classList.add('visible');
+  }, 500);
+
+  startClock();
+  await setupCameras();
+  startPreviewLoop();
+  setupPipDrag();
+}
+
+// ── CAMERAS ──
+async function setupCameras() {
+  try {
+    // request permission first
+    const tempStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+    tempStream.getTracks().forEach(t => t.stop());
+
+    const all = await navigator.mediaDevices.enumerateDevices();
+    state.devices = all.filter(d => d.kind === 'videoinput');
+
+    if (state.devices.length === 0) {
+      showNoCamera('Nenhuma câmera detectada.'); return;
+    }
+
+    // ensure indices are valid
+    state.deviceIdx[0] = 0;
+    state.deviceIdx[1] = Math.min(1, state.devices.length - 1);
+
+    await openStream(0);
+    if (state.devices.length >= 2) {
+      await openStream(1);
+    } else {
+      // single camera: mirror it in pip
+      state.streams[1] = state.streams[0];
+      toast('Apenas 1 câmera detectada — PiP espelhado', 3000);
+    }
+
+    // attach pip video element
+    const pipVid = $('pip-vid');
+    pipVid.srcObject = state.streams[1];
+    await pipVid.play().catch(() => {});
+
+    // update res badge
+    const vt = state.streams[0]?.getVideoTracks()[0];
+    if (vt) {
+      const s = vt.getSettings();
+      $('res-badge').textContent = `${s.width || '?'} × ${s.height || '?'}`;
+    }
+
+    $('no-camera').style.display = 'none';
+    updateStatus('PRONTO');
+
+  } catch (err) {
+    console.error(err);
+    showNoCamera(err.name === 'NotAllowedError'
+      ? 'Permissão negada. Habilite câmera nas configurações.'
+      : 'Erro ao acessar câmera: ' + err.message);
+  }
+}
+
+async function openStream(idx) {
+  if (state.streams[idx]) {
+    state.streams[idx].getTracks().forEach(t => t.stop());
+  }
+  const devId = state.devices[state.deviceIdx[idx]]?.deviceId;
+  const constraints = {
+    video: devId
+      ? { deviceId: { exact: devId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+      : { facingMode: idx === 0 ? 'environment' : 'user' },
+    audio: idx === 0,
+  };
+  state.streams[idx] = await navigator.mediaDevices.getUserMedia(constraints);
+
+  if (idx === 0) {
+    if (!state.mainVideoEl) {
+      state.mainVideoEl = document.createElement('video');
+      state.mainVideoEl.autoplay = true;
+      state.mainVideoEl.muted = true;
+      state.mainVideoEl.playsInline = true;
+    }
+    state.mainVideoEl.srcObject = state.streams[0];
+    await state.mainVideoEl.play().catch(() => {});
+  }
+}
+
+function showNoCamera(msg) {
+  $('no-camera').style.display = 'flex';
+  $('no-camera').querySelector('p').textContent = msg.toUpperCase();
+}
+
+// ── SWAP ──
+$('swap-btn').onclick = async () => {
+  if (state.devices.length < 2) { toast('Apenas 1 câmera disponível'); return; }
+  [state.deviceIdx[0], state.deviceIdx[1]] = [state.deviceIdx[1], state.deviceIdx[0]];
+  await openStream(0);
+  await openStream(1);
+  const pipVid = $('pip-vid');
+  pipVid.srcObject = state.streams[1];
+  await pipVid.play().catch(() => {});
+  toast('CÂMERAS TROCADAS');
+};
+
+// ── CANVAS PREVIEW LOOP ──
+function startPreviewLoop() {
+  const canvas = $('preview');
+  const ctx = canvas.getContext('2d');
+
+  function draw() {
+    const wrap = $('viewfinder-wrap');
+    canvas.width = wrap.clientWidth;
+    canvas.height = wrap.clientHeight;
+    const W = canvas.width, H = canvas.height;
+
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+
+    const main = state.mainVideoEl;
+    if (!main || main.readyState < 2) {
+      state.animFrame = requestAnimationFrame(draw);
+      return;
+    }
+
+    if (state.layout === 0) {
+      // PiP layout: main fills canvas
+      drawFit(ctx, main, 0, 0, W, H);
+    } else if (state.layout === 1) {
+      // Side by side
+      drawFit(ctx, main, 0, 0, W / 2, H);
+      const pip = $('pip-vid');
+      if (pip && pip.readyState >= 2) {
+        drawFit(ctx, pip, W / 2, 0, W / 2, H);
+        ctx.strokeStyle = '#1a1a1a';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke();
+      }
+    } else {
+      // Top / Bottom
+      drawFit(ctx, main, 0, 0, W, H / 2);
+      const pip = $('pip-vid');
+      if (pip && pip.readyState >= 2) {
+        drawFit(ctx, pip, 0, H / 2, W, H / 2);
+        ctx.strokeStyle = '#1a1a1a';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke();
+      }
+    }
+
+    // Grid overlay
+    if (state.showGrid) drawGrid(ctx, W, H);
+
+    // REC indicator on canvas
+    if (state.recording) {
+      ctx.fillStyle = '#e8001d';
+      ctx.beginPath();
+      ctx.arc(W - 16, 16, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    state.animFrame = requestAnimationFrame(draw);
+  }
+  draw();
+}
+
+function drawFit(ctx, vid, x, y, w, h) {
+  if (!vid || vid.readyState < 2 || vid.videoWidth === 0) return;
+  const vw = vid.videoWidth, vh = vid.videoHeight;
+  const scale = Math.min(w / vw, h / vh);
+  const dw = vw * scale, dh = vh * scale;
+  const dx = x + (w - dw) / 2, dy = y + (h - dh) / 2;
+  ctx.drawImage(vid, dx, dy, dw, dh);
+}
+
+function drawGrid(ctx, W, H) {
+  ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+  ctx.lineWidth = 1;
+  [W/3, 2*W/3].forEach(x => {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  });
+  [H/3, 2*H/3].forEach(y => {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  });
+}
+
+// ── PiP DRAG ──
+function setupPipDrag() {
+  const pip = $('pip-video');
+  let dragging = false, ox = 0, oy = 0;
+
+  function onStart(e) {
+    dragging = true;
+    pip.classList.add('dragging');
+    const touch = e.touches ? e.touches[0] : e;
+    const rect = pip.getBoundingClientRect();
+    ox = touch.clientX - rect.left;
+    oy = touch.clientY - rect.top;
+    e.preventDefault();
+  }
+  function onMove(e) {
+    if (!dragging) return;
+    const touch = e.touches ? e.touches[0] : e;
+    const wrap = $('viewfinder-wrap').getBoundingClientRect();
+    let nx = touch.clientX - wrap.left - ox;
+    let ny = touch.clientY - wrap.top - oy;
+    nx = Math.max(0, Math.min(wrap.width - pip.offsetWidth, nx));
+    ny = Math.max(0, Math.min(wrap.height - pip.offsetHeight, ny));
+    pip.style.left = nx + 'px'; pip.style.bottom = 'auto';
+    pip.style.right = 'auto'; pip.style.top = ny + 'px';
+    e.preventDefault();
+  }
+  function onEnd() { dragging = false; pip.classList.remove('dragging'); }
+
+  pip.addEventListener('mousedown', onStart);
+  pip.addEventListener('touchstart', onStart, { passive: false });
+  document.addEventListener('mousemove', onMove);
+  document.addEventListener('touchmove', onMove, { passive: false });
+  document.addEventListener('mouseup', onEnd);
+  document.addEventListener('touchend', onEnd);
+}
+
+// ── WAKE LOCK ──
+let wakeLock = null;
+
+async function requestWakeLock() {
+  if (!('wakeLock' in navigator)) return;
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => { wakeLock = null; });
+  } catch (e) { /* silently ignore */ }
+}
+
+async function releaseWakeLock() {
+  if (wakeLock) { await wakeLock.release(); wakeLock = null; }
+}
+
+// Re-adquire Wake Lock se o usuário voltar para a aba
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && state.recording && !wakeLock) {
+    await requestWakeLock();
+  }
+});
+
+// ── ÁUDIO SILENCIOSO (truque background) ──
+// Cria um oscilador com volume zero — mantém a aba "ativa" de mídia
+let silentAudioCtx = null;
+let silentSource = null;
+
+function startSilentAudio() {
+  try {
+    silentAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const oscillator = silentAudioCtx.createOscillator();
+    const gainNode = silentAudioCtx.createGain();
+    gainNode.gain.value = 0.001; // quase zero, mas não zero (zero pode ser otimizado pelo browser)
+    oscillator.connect(gainNode);
+    gainNode.connect(silentAudioCtx.destination);
+    oscillator.start();
+    silentSource = oscillator;
+  } catch (e) { /* silently ignore */ }
+}
+
+function stopSilentAudio() {
+  try {
+    if (silentSource) silentSource.stop();
+    if (silentAudioCtx) silentAudioCtx.close();
+    silentSource = null;
+    silentAudioCtx = null;
+  } catch (e) { /* silently ignore */ }
+}
+
+// ── RECORD ──
+async function toggleRecord() {
+  if (!state.recording) await startRecord();
+  else stopRecord();
+}
+
+async function startRecord() {
+  if (!state.streams[0]) { toast('Câmera não disponível'); return; }
+
+  // Ativa Wake Lock + áudio silencioso para tentar manter em background
+  await requestWakeLock();
+  startSilentAudio();
+
+  const canvas = $('preview');
+  state.canvasStream = canvas.captureStream(30);
+
+  // add audio from main stream
+  const audioTracks = state.streams[0].getAudioTracks();
+  audioTracks.forEach(t => state.canvasStream.addTrack(t));
+
+  const mimeTypes = [
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm',
+    'video/mp4',
+  ];
+  const mime = mimeTypes.find(m => MediaRecorder.isTypeSupported(m)) || '';
+
+  state.recorder = new MediaRecorder(state.canvasStream, mime ? { mimeType: mime } : {});
+  state.chunks = [];
+  state.recorder.ondataavailable = e => { if (e.data.size > 0) state.chunks.push(e.data); };
+  state.recorder.onstop = saveClip;
+  state.recorder.start(1000);
+
+  state.recording = true;
+  state.recSeconds = 0;
+  $('rec-btn').classList.add('recording');
+  updateStatus('GRAVANDO', true);
+  $('rec-timer').classList.add('active');
+
+  state.timerInterval = setInterval(() => {
+    state.recSeconds++;
+    const m = String(Math.floor(state.recSeconds / 60)).padStart(2, '0');
+    const s = String(state.recSeconds % 60).padStart(2, '0');
+    $('rec-timer').textContent = `${m}:${s}`;
+  }, 1000);
+
+  toast('● GRAVANDO — tela protegida');
+}
+
+function stopRecord() {
+  if (state.recorder && state.recorder.state !== 'inactive') state.recorder.stop();
+  state.recording = false;
+  clearInterval(state.timerInterval);
+  releaseWakeLock();
+  stopSilentAudio();
+  $('rec-btn').classList.remove('recording');
+  $('rec-timer').classList.remove('active');
+  $('rec-timer').textContent = '00:00';
+  updateStatus('PRONTO');
+  toast('GRAVAÇÃO SALVA');
+}
+
+function saveClip() {
+  const mime = state.recorder.mimeType || 'video/webm';
+  const blob = new Blob(state.chunks, { type: mime });
+  const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+  const url = URL.createObjectURL(blob);
+  const now = new Date();
+  const name = `RACE_${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const dur = formatTime(state.recSeconds);
+
+  state.clips.unshift({ url, name, date: now.toLocaleString('pt-BR'), dur, ext, blob });
+  renderClips();
+}
+
+function pad(n) { return String(n).padStart(2, '0'); }
+function formatTime(s) {
+  return `${pad(Math.floor(s/60))}:${pad(s%60)}`;
+}
+
+// ── CLIPS ──
+function openClips() {
+  renderClips();
+  $('clips-panel').classList.add('open');
+}
+function closeClips() { $('clips-panel').classList.remove('open'); }
+
+function renderClips() {
+  const list = $('clips-list');
+  if (state.clips.length === 0) {
+    list.innerHTML = `<div class="empty-clips"><div class="icon">🎬</div><p>NENHUM CLIP GRAVADO</p></div>`;
+    return;
+  }
+  list.innerHTML = state.clips.map((c, i) => `
+    <div class="clip-item">
+      <video class="clip-video" src="${c.url}" controls playsinline></video>
+      <div class="clip-info">
+        <div class="clip-meta">
+          <div class="clip-name">${c.name}</div>
+          <div class="clip-date">${c.date} · ${c.dur}</div>
+        </div>
+        <div class="clip-actions">
+          <button class="clip-btn download" onclick="downloadClip(${i})">↓ SALVAR</button>
+          <button class="clip-btn delete" onclick="deleteClip(${i})">✕</button>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function downloadClip(i) {
+  const c = state.clips[i];
+  const a = document.createElement('a');
+  a.href = c.url; a.download = `${c.name}.${c.ext}`;
+  a.click();
+}
+
+function deleteClip(i) {
+  URL.revokeObjectURL(state.clips[i].url);
+  state.clips.splice(i, 1);
+  renderClips();
+}
+
+// ── TOGGLES ──
+function togglePip() {
+  state.showPip = !state.showPip;
+  $('pip-video').style.display = state.showPip ? 'block' : 'none';
+  $('pip-toggle-btn').classList.toggle('active', state.showPip);
+  toast(state.showPip ? 'PiP ATIVADO' : 'PiP DESATIVADO');
+}
+
+function toggleGrid() {
+  state.showGrid = !state.showGrid;
+  $('grid-btn').classList.toggle('active', state.showGrid);
+}
+
+function cycleLayout() {
+  state.layout = (state.layout + 1) % 3;
+  const lbl = state.layouts[state.layout];
+  $('settings-btn').textContent = lbl;
+  // hide/show native pip based on layout
+  $('pip-video').style.display = (state.layout === 0 && state.showPip) ? 'block' : 'none';
+  toast(`LAYOUT: ${lbl}`);
+}
+
+function updateStatus(txt, rec = false) {
+  const el = $('status-text');
+  el.textContent = txt;
+  el.className = 'h-status' + (rec ? ' recording' : '');
+}
+
+// ── PWA MANIFEST ──
+(function injectManifest() {
+  const manifest = {
+    name: 'RaceRec — Dual Camera',
+    short_name: 'RaceRec',
+    start_url: '.',
+    display: 'fullscreen',
+    background_color: '#0a0a0a',
+    theme_color: '#0a0a0a',
+    orientation: 'portrait',
+    icons: [
+      { src: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" fill="%230a0a0a" rx="32"/><circle cx="96" cy="96" r="44" fill="%23e8001d"/></svg>', sizes: '192x192', type: 'image/svg+xml' }
+    ]
+  };
+  const blob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+  $('manifest-link').href = URL.createObjectURL(blob);
+})();
+
+// ── SERVICE WORKER (inline) ──
+if ('serviceWorker' in navigator) {
+  const swCode = `
+    const CACHE = 'racerec-v1';
+    self.addEventListener('install', e => {
+      self.skipWaiting();
+      e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/'])));
+    });
+    self.addEventListener('fetch', e => {
+      e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
+    });
+  `;
+  const swBlob = new Blob([swCode], { type: 'application/javascript' });
+  const swUrl = URL.createObjectURL(swBlob);
+  navigator.serviceWorker.register(swUrl).catch(() => {});
+}
+</script>
+</body>
+</html>
